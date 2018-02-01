@@ -144,3 +144,110 @@ static int Callback(struct nfq_q_handle *myQueue, struct nfgenmsg *msg,
 }
 ```
 
+---
+
+How to disorder a packet? I try a simple method in the main function. I just hold the current packet in somewhere else and then delay issue the verdict for it.
+
+```c
+int main(int argc, char** argv) {
+  /*
+   * Preparation steps
+   */
+  
+  /* Get packet from the queue and deal with it */
+  int hold = 0;
+  int reshold = -1;
+  char bufhold[PACKET_MAX_LEN];
+  
+  while ((res = recv(fd, buf, sizeof(buf), 0)) && res >= 0) {
+    if (hold == 0) {
+      double holdratio = ((double) rand()) / ((double) RAND_MAX);
+      if (holdratio > 0.5) {
+        printf("delay current packet\n");
+        hold = 1;
+        reshold = res;
+        memcpy(bufhold, buf, sizeof(buf));
+      } else {
+        printf("process current packet\n");
+        nfq_handle_packet(nfqHandle, buf, res);
+      }
+    } else {
+      // first process current packet
+      printf("process current packet\n");
+      nfq_handle_packet(nfqHandle, buf, res);
+      // deal with hold packet
+      double releaseratio = ((double) rand()) / ((double) RAND_MAX);
+      if (releaseratio > 0.5) {
+        printf("process hold packet\n");
+        nfq_handle_packet(nfqHandle, bufhold, reshold);
+        hold = 0;
+        reshold = -1;
+        memset(bufhold, 0, PACKET_MAX_LEN);
+      }
+    }
+  }
+}
+```
+
+For each packet I get from linux kernel, I first check whether there is packet which is held in **bufhold**. If there is no packet held before, I will randomly hold the current packet and delay to deal with it. If there is a packet held before, I first deal with the current packet, then randomly deal with the held packet.
+
+---
+
+How to modify the content of a packet? As linux kernel pass a copy of the packet to user space. We can just modify the copy. However we can deliver the modified packet when we issue verdict to linux kernel. The notice is that we need to re-compute the packet checksum. In this example, if we modify the application data, we need to re-compute the udp checksum as well as ip checksum.
+
+```c
+static int Callback(struct nfq_q_handle *myQueue, struct nfgenmsg *msg,
+                    struct nfq_data *pkt, void *cbData) {
+  unsigned int id = 0;
+  struct nfqnl_msg_packet_hdr *header;
+  
+  // Get the id of the packets in the queue 
+  if ((header = nfq_get_msg_packet_hdr(pkt)))
+    id = ntohl(header->packet_id);
+  
+  // Read the packet content
+  unsigned char *pktData;
+  int len = nfq_get_payload(pkt, (char**)&pktData); // ip datagram len
+  
+  // Create the pointer to ip header
+  struct iphdr *ipHeader = (struct iphdr *) (pktData);
+  unsigned short ipcheck = ipHeader->check;
+  printf("original ip checksum = %04x\n", ipcheck);
+  
+  // Create pointer to udp header
+  struct udphdr *udpHeader = (struct udphdr *)(((unsigned char *) ipHeader) + ipHeader->ihl * 4);
+  unsigned short udpcheck = udpHeader->check;
+  printf("original udp checksum = %04x\n", ipcheck);
+  
+  // Read the application data in udp packet
+  unsigned char *appData;
+  appData = pktData + ipHeader->ihl * 4 + 8;
+  
+  // try to modify application data
+  // here I modify the first 4 Bytes in appData
+  unsigned int idx = 100;
+  idx = htonl(idx);
+  memcpy(appData, (char*)&idx, 4);
+  
+  // recalculate the udp checksum and ipchecksum
+  // udp header : source port(2Bytes) dst port (2 Bytes)
+  //              len (2Bytes) check(2Bytes)
+  // We need to implement compute_udp_checksum by ourself
+  
+  // recalculate the ip checksum
+  
+  nfq_set_verdict(myQueue, id, NF_ACCEPT, len, pktData);
+}
+```
+
+---
+
+I think this is more like a experiment records more than a technical blog. There is still much basic knowledge behind my experiment.
+
+---
+
+Resources:
+
+* [Basic Knowledge](https://home.regit.org/netfilter-en/using-nfqueue-and-libnetfilter_queue/)
+* [Checksum Computation](http://www.roman10.net/2011/11/27/how-to-calculate-iptcpudp-checksumpart-2-implementation/)
+
