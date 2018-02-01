@@ -7,11 +7,11 @@ Linux kernel apply operations to a packet according to **iptables** rules. NFQUE
 Here is an [setup.sh](https://github.com/ukulililixl/Technical-Blog/blob/master/NFQUEUE/setup.sh) of adding iptables rules to put a matching packet into NFQUEUE with specific number.
 
 ``` bash
-#!/bin/bash
-server = $1
-client = $2
-iptables -t filter -F
-iptables -A INPUT -p udp -s client -d server -j NFQUEUE --queue-num 0
-iptables -A OUTPUT -p udp -s server -d client -j NFQUEUE --queue-num 0
+0 #!/bin/bash
+1 server = $1
+2 client = $2
+3 iptables -t filter -F
+4 iptables -A INPUT -p udp -s client -d server -j NFQUEUE --queue-num 0
+5 iptables -A OUTPUT -p udp -s server -d client -j NFQUEUE --queue-num 0
 ```
 
