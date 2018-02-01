@@ -33,6 +33,8 @@ I'm not an expert in linux kernel and I just know that the packet queue is a cha
 
 We can use **libnetfilter_queue** to enforce user space code to control the actions on packets in NFQueue.
 
+Here is the preparation steps:
+
 ``` c
 int main(int argc, char **argv) {
         struct nfq_handle *nfqHandle;
@@ -60,7 +62,8 @@ int main(int argc, char **argv) {
                 exit(1);
         }
 
-        // Install a callback on queue 0
+        // Install a callback on queue 0, we should implement a Callback
+        // function somewhere else to deal with the packet
         if (!(myQueue = nfq_create_queue(nfqHandle,  0, &Callback, NULL))) {
                 fprintf(stderr, "Error in nfq_create_queue()\n");
                 exit(1);
@@ -75,15 +78,69 @@ int main(int argc, char **argv) {
         netlinkHandle = nfq_nfnlh(nfqHandle);
         fd = nfnl_fd(netlinkHandle);
 
-        while ((res = recv(fd, buf, sizeof(buf), 0)) && res >= 0) {
-          	    nfq_handle_packet(nfqHandle, buf, res);
-        }
+  		// End here, the preparation finished. 
+  
+  		/*
+		  Get packet from the queue
+          deal with it
+        */
 
         nfq_destroy_queue(myQueue);
 
         nfq_close(nfqHandle);
 
         return 0;
+}
+```
+
+
+
+The  focus is how can we deal with the packet?
+
+* To drop a packet or accept a packet
+
+* To disorder the sequence of a packet
+
+* To modify the content of a packet
+
+  ​
+
+---
+
+How to drop a packet or accept a packet?  By implementing Callback function and issue the verdict.
+
+``` c
+int main(int argc, char** argv) {
+  /*
+   * Preparation steps
+   */
+  
+  /* Get packet from the queue and deal with it*/
+  while ((res = recv(fd, buf, sizeof(buf), 0)) && res >= 0) {
+    nfq_handle_packet(nfqHandle, buf, res);
+  }
+  
+  return 0;
+}
+```
+
+Here we get a packet into **buf**. By  calling **nfq_handle_packet** , we deal with the packet in our **Callback** function.
+
+```c
+static int Callback(struct nfq_q_handle *myQueue, struct nfgenmsg *msg,
+                struct nfq_data *pkt, void *cbData) {
+  unsigned int id = 0;
+  struct nfqnl_msg_packet_hdr *header;
+  
+  // Get the id of the packets in the queue 
+  if ((header = nfq_get_msg_packet_hdr(pkt)))
+    id = ntohl(header->packet_id);
+ 
+  // to drop the packet
+  nfq_set_verdict(myQueue, id, NF_DROP, 0, NULL);
+  // to accept the packet
+  // nfq_set_verdict(myQueue, id, NF_ACCEPT, len, pktData);
+  
 }
 ```
 
